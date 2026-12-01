@@ -58,6 +58,7 @@ class AdSpend::IngestClientTest < ActiveSupport::TestCase
 
   test "a bad token, a server error or no server is retryable" do
     assert_raises(AdSpend::IngestClient::RetryableError) { deliver(FakeHttp.new(code: 401)) }
+    assert_raises(AdSpend::IngestClient::RetryableError) { deliver(FakeHttp.new(code: 404)) }
     assert_raises(AdSpend::IngestClient::RetryableError) { deliver(FakeHttp.new(code: 502)) }
     assert_raises(AdSpend::IngestClient::RetryableError) { deliver(FakeHttp.new(error: Errno::ECONNREFUSED.new)) }
   end

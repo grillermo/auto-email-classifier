@@ -19,8 +19,8 @@ module AdSpend
     end
 
     # Returns a Response for 201 (recorded) and 200 (already recorded). Raises
-    # RetryableError when the server or network is down or our token is wrong
-    # (401), and RejectedError when the app cannot use this email (422).
+    # RejectedError only when the app cannot use this email (422); every other
+    # answer, a network failure or a missing token raises RetryableError.
     def deliver(message)
       message = message.to_h.with_indifferent_access
       response = http.timeout(30).auth("Bearer #{token}").post(
@@ -30,9 +30,9 @@ module AdSpend
       result = Response.new(status: response.code, body: parse(response.body.to_s))
 
       return result if [ 200, 201 ].include?(result.status)
-      raise RetryableError, "comunidad-antesis answered #{result.status} #{result.body}" if result.status == 401 || result.status >= 500
+      raise RejectedError, "comunidad-antesis answered #{result.status} #{result.body}" if result.status == 422
 
-      raise RejectedError, "comunidad-antesis answered #{result.status} #{result.body}"
+      raise RetryableError, "comunidad-antesis answered #{result.status} #{result.body}"
     rescue HTTP::Error, SystemCallError, IOError => e
       raise RetryableError, "comunidad-antesis unreachable at #{url}: #{e.class} #{e.message}"
     end
