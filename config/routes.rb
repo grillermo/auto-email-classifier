@@ -31,5 +31,12 @@ Rails.application.routes.draw do
     end
   end
 
+  namespace :api do
+    namespace :v1 do
+      post "auth/otp",    to: "auth#otp"
+      post "auth/verify", to: "auth#verify"
+    end
+  end
+
   root "pages#home"
 end
