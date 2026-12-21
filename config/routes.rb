@@ -35,6 +35,15 @@ Rails.application.routes.draw do
     namespace :v1 do
       post "auth/otp",    to: "auth#otp"
       post "auth/verify", to: "auth#verify"
+
+      namespace :email do
+        resources :labels, only: [:index]
+        resources :messages, only: %i[index show] do
+          resources :attachments, only: [:show]
+        end
+        resources :threads, only: [:show]
+        resources :drafts, only: %i[index show create update destroy]
+      end
     end
   end
 
