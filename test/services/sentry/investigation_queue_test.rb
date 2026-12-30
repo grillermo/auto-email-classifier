@@ -348,6 +348,15 @@ class Sentry::InvestigationQueueTest < ActiveSupport::TestCase
     assert_empty http.posts
   end
 
+  test "enqueue_issue raises RetryableError on 404 instead of returning :deleted" do
+    http = FakeHttp.new(post_code: 404, post_body: '{"error":"not found"}')
+
+    error = assert_raises(Sentry::InvestigationQueue::RetryableError) do
+      build_queue(http: http).enqueue_issue("7922990008")
+    end
+    assert_includes error.message, "404"
+  end
+
   # --- URL cleanup and host validation ---
 
   test "unescapes &amp; and strips trailing punctuation on alert and digest URLs" do

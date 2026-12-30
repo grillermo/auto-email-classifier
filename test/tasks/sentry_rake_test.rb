@@ -9,6 +9,10 @@ class SentryRakeTest < ActiveSupport::TestCase
     Rake::Task["sentry:investigate"].reenable
   end
 
+  teardown do
+    Rake::Task["sentry:investigate"].reenable if Rake::Task.task_defined?("sentry:investigate")
+  end
+
   test "invokes Sentry::InvestigationQueue#enqueue_issue and prints the created task id" do
     received = nil
     fake_queue = Object.new
@@ -47,5 +51,29 @@ class SentryRakeTest < ActiveSupport::TestCase
     end
 
     assert_includes err, "sentry:investigate failed: another investigation is open: task #12 (running)"
+  end
+
+  test "aborts with a clear message on ArgumentError" do
+    _out, err = capture_io do
+      assert_raises(SystemExit) { Rake::Task["sentry:investigate"].invoke("DAISOLAR-CHAT-2") }
+    end
+
+    assert_includes err, "sentry:investigate failed: invalid Sentry issue id: \"DAISOLAR-CHAT-2\""
+  end
+
+  test "aborts cleanly when outcome is not created with a task_id" do
+    fake_queue = Object.new
+    fake_queue.define_singleton_method(:enqueue_issue) do |issue_id|
+      Sentry::InvestigationQueue::Outcome.new(issue_id: issue_id, action: :deleted, task_id: nil)
+    end
+
+    out, err = stub_method(Sentry::InvestigationQueue, :new, fake_queue) do
+      capture_io do
+        assert_raises(SystemExit) { Rake::Task["sentry:investigate"].invoke("7922990008") }
+      end
+    end
+
+    assert_not_includes out, "Claudio task #"
+    assert_includes err, "sentry:investigate failed: unexpected outcome deleted (task_id=nil)"
   end
 end

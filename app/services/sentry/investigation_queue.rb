@@ -177,7 +177,7 @@ module Sentry
         return Outcome.new(issue_id: issue_id, action: :created, task_id: body["id"])
       end
 
-      if response.code == 404
+      if response.code == 404 && client_key
         return Outcome.new(issue_id: issue_id, action: :deleted, task_id: nil)
       end
 
