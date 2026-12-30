@@ -14,7 +14,8 @@ class Sentry::InvestigationQueueTest < ActiveSupport::TestCase
       get_error: nil,
       post_code: 200,
       post_body: nil,
-      post_error: nil
+      post_error: nil,
+      post_responses: nil
     )
       @get_code = get_code
       @get_body = get_body
@@ -22,6 +23,7 @@ class Sentry::InvestigationQueueTest < ActiveSupport::TestCase
       @post_code = post_code
       @post_body = post_body
       @post_error = post_error
+      @post_responses = post_responses&.dup
       @gets = []
       @posts = []
       @next_id = 100
@@ -41,8 +43,12 @@ class Sentry::InvestigationQueueTest < ActiveSupport::TestCase
       @posts << { url: url, json: json }
       raise @post_error if @post_error
 
-      body = if @post_body
-        @post_body.is_a?(String) ? @post_body : JSON.generate(@post_body)
+      step = @post_responses&.shift
+      code = step ? step.fetch(:code, @post_code) : @post_code
+      raw_body = step ? step[:body] : @post_body
+
+      body = if raw_body
+        raw_body.is_a?(String) ? raw_body : JSON.generate(raw_body)
       else
         @next_id += 1
         JSON.generate(
@@ -54,7 +60,7 @@ class Sentry::InvestigationQueueTest < ActiveSupport::TestCase
           created_at: "2026-12-30T01:55:00Z"
         )
       end
-      FakeResponse.new(@post_code, body)
+      FakeResponse.new(code, body)
     end
   end
 
@@ -340,5 +346,116 @@ class Sentry::InvestigationQueueTest < ActiveSupport::TestCase
       build_queue(http: http).enqueue_issue("7922990008")
     end
     assert_empty http.posts
+  end
+
+  # --- URL cleanup and host validation ---
+
+  test "unescapes &amp; and strips trailing punctuation on alert and digest URLs" do
+    queue = build_queue(http: FakeHttp.new)
+    body = <<~BODY
+      Notifications for daisolar-chat
+      Alert: https://grillermocom.sentry.io/issues/100001/?alert_type=email&amp;alert_rule_id=6569384.
+      Digest comma: https://sentry.io/organizations/grillermocom/issues/100002/?referrer=digest_email,
+      Digest semi: https://sentry.io/issues/100003/?referrer=digest_email;
+      Digest colon: https://sentry.io/issues/100004/?alert_type=email&amp;alert_rule_id=6569384:
+    BODY
+
+    assert_equal %w[ 100001 100002 100003 100004 ], queue.extract_issue_ids(body)
+  end
+
+  test "ignores malformed URLs and lookalike hosts" do
+    queue = build_queue(http: FakeHttp.new)
+    body = <<~BODY
+      https://[malformed-host/issues/111111/?alert_type=email&alert_rule_id=6569384
+      https://evil-sentry.io/issues/222222/?alert_type=email&alert_rule_id=6569384
+      https://sentry.io.evil.com/issues/333333/?alert_type=email&alert_rule_id=6569384
+      https://notsentry.io/issues/444444/?referrer=digest_email
+      https://grillermocom.sentry.io/issues/555555/?alert_type=email&alert_rule_id=6569384
+    BODY
+
+    assert_equal [ "555555" ], queue.extract_issue_ids(body)
+  end
+
+  # --- Time parsing edge cases ---
+
+  test "creates task when email date is missing or unparseable" do
+    [ nil, "", "not-a-valid-date" ].each do |bad_date|
+      http = FakeHttp.new
+      email = load_fixture("single_alert").merge("date" => bad_date)
+      result = build_queue(http: http).process_email(email)
+
+      assert_equal [ :created ], result.outcomes.map(&:action)
+      assert_equal 1, http.posts.size
+    end
+  end
+
+  test "conservatively blocks with RetryableError when an open task has missing or unparseable created_at" do
+    [ nil, "", "not-a-timestamp" ].each do |bad_created_at|
+      blocker = existing_task(
+        id: 88,
+        issue_id: "7922990008",
+        status: "running",
+        created_at: bad_created_at
+      )
+      http = FakeHttp.new(get_body: [ blocker ])
+
+      error = assert_raises(Sentry::InvestigationQueue::RetryableError) do
+        build_queue(http: http).process_email(load_fixture("single_alert"))
+      end
+      assert_includes error.message, "task #88"
+      assert_empty http.posts
+    end
+  end
+
+  # --- Malformed Claudio responses and additional errors ---
+
+  test "raises RetryableError on 200 with non-JSON or wrong-shape body from GET or POST" do
+    [ "<html>502</html>", "{}" ].each do |bad_get_body|
+      assert_raises(Sentry::InvestigationQueue::RetryableError) do
+        build_queue(http: FakeHttp.new(get_code: 200, get_body: bad_get_body)).process_email(load_fixture("single_alert"))
+      end
+    end
+
+    [ "<html>502</html>", "[]" ].each do |bad_post_body|
+      assert_raises(Sentry::InvestigationQueue::RetryableError) do
+        build_queue(http: FakeHttp.new(post_code: 200, post_body: bad_post_body)).process_email(load_fixture("single_alert"))
+      end
+    end
+  end
+
+  test "raises RetryableError on HTTP::TimeoutError from GET or POST" do
+    assert_raises(Sentry::InvestigationQueue::RetryableError) do
+      build_queue(http: FakeHttp.new(get_error: HTTP::TimeoutError.new("read timeout"))).process_email(load_fixture("single_alert"))
+    end
+
+    assert_raises(Sentry::InvestigationQueue::RetryableError) do
+      build_queue(http: FakeHttp.new(post_error: HTTP::TimeoutError.new("write timeout"))).process_email(load_fixture("single_alert"))
+    end
+  end
+
+  test "raises RetryableError when claudio answers 409 or 422 on POST" do
+    [ 409, 422 ].each do |code|
+      assert_raises(Sentry::InvestigationQueue::RetryableError) do
+        build_queue(http: FakeHttp.new(post_code: code, post_body: '{"error":"rejected"}')).process_email(load_fixture("single_alert"))
+      end
+    end
+  end
+
+  test "digest continues to second issue when first issue returns 404 deleted" do
+    http = FakeHttp.new(
+      post_responses: [
+        { code: 404, body: '{"error":"this task was created and then deleted"}' },
+        { code: 201 }
+      ]
+    )
+    result = build_queue(http: http).process_email(load_fixture("digest_two_issues"))
+
+    assert_equal [ "7925087483", "7922990008" ], result.issues
+    assert_equal [ :deleted, :created ], result.outcomes.map(&:action)
+    assert_nil result.outcomes.first.task_id
+    assert_equal 101, result.outcomes.second.task_id
+    assert_equal 2, http.posts.size
+    assert_equal "sentry-investigation:msg-digest-1:7925087483", http.posts.first[:json][:client_key]
+    assert_equal "sentry-investigation:msg-digest-1:7922990008", http.posts.second[:json][:client_key]
   end
 end
