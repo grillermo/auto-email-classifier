@@ -1,0 +1,9 @@
+{
+  "id": "msg-resolved-1",
+  "thread_id": "msg-resolved-1",
+  "date": "Wed, 30 Dec 2026 03:00:00 +0000 (UTC)",
+  "from": "Sentry <noreply@md.getsentry.com>",
+  "to": "owner@example.com",
+  "subject": "Re: [daisolar-chat] DAISOLAR-CHAT-3 - HTTPClientError: HTTP Client Error with status code: 502",
+  "body": "owner@example.com marked this issue as resolved.\r\n\r\nDetails\r\n-------\r\n\r\nhttps://grillermocom.sentry.io/issues/7925087483/?referrer=activity_email\r\n\r\nUnsubscribe:\r\n"
+}

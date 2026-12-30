@@ -1,0 +1,9 @@
+{
+  "id": "msg-other-project-alert-1",
+  "thread_id": "msg-other-project-alert-1",
+  "date": "Mon, 28 Dec 2026 00:22:37 +0000 (UTC)",
+  "from": "Sentry <noreply@md.getsentry.com>",
+  "to": "owner@example.com",
+  "subject": "CAL-DY-8 - TRPCError: UNAUTHORIZED",
+  "body": "Details\r\n-------\r\n\r\nhttps://grillermocom.sentry.io/issues/7921724303/?referrer=alert_email&alert_type=email&alert_timestamp=1798417354833&alert_rule_id=6098796&notification_uuid=00000000-0000-4000-8000-000000000002&environment=production\r\n\r\n\r\n\r\nTags\r\n----\r\n\r\n* environment = production\r\n* level = error\r\n\r\n\r\nException\r\n-----------\r\n\r\nTRPCError: UNAUTHORIZED\r\n\r\nUnsubscribe:\r\n"
+}

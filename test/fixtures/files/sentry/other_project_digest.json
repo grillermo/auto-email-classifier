@@ -1,0 +1,9 @@
+{
+  "id": "msg-other-project-digest-1",
+  "thread_id": "msg-other-project-digest-1",
+  "date": "Mon, 21 Dec 2026 19:18:16 +0000 (UTC)",
+  "from": "Sentry <noreply@md.getsentry.com>",
+  "to": "owner@example.com",
+  "subject": "CAL-DY-7 - 2 new alerts since Dec. 21, 2026, 7:14 p.m. UTC",
+  "body": "\r\n\r\nNotifications for cal-dy\r\nDec. 21, 2026, 7:14 p.m. UTC to Dec. 21, 2026, 7:14 p.m. UTC\r\n\r\nSend a notification for high priority issues\r\n\r\n* TypeError: f.map is not a function (2 events, 0 users)\r\n  https://sentry.io/organizations/grillermocom/issues/7911365588/?referrer=digest_email\r\n\r\n* Error: Either eventTypeId or eventTypeSlug must be provided (1 event, 0 users)\r\n  https://sentry.io/organizations/grillermocom/issues/7911365580/?referrer=digest_email\r\n\r\n\r\n\r\nUnsubscribe: https://grillermocom.sentry.io/unsubscribe/project/4512182236217344/?_=example-token&amp;referrer=alert_digest\r\n"
+}

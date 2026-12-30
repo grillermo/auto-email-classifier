@@ -1,0 +1,9 @@
+{
+  "id": "msg-single-alert-1",
+  "thread_id": "msg-single-alert-1",
+  "date": "Wed, 30 Dec 2026 01:50:26 +0000 (UTC)",
+  "from": "Sentry <noreply@md.getsentry.com>",
+  "to": "owner@example.com",
+  "subject": "DAISOLAR-CHAT-3 - HTTPClientError: HTTP Client Error with status code: 502",
+  "body": "Details\r\n-------\r\n\r\nhttps://grillermocom.sentry.io/issues/7925087483/?referrer=alert_email&alert_type=email&alert_timestamp=1798595423834&alert_rule_id=6569384&notification_uuid=00000000-0000-4000-8000-000000000001&environment=production\r\n\r\n\r\n\r\nTags\r\n----\r\n\r\n* device = iPhone15,5\r\n* environment = production\r\n* level = error\r\n* mechanism = HTTPClientError\r\n* os = iOS 26.6.2\r\n* sentry:dist = 24\r\n* sentry:release = me.chiq.daisolar-chat.ios@0.10.1+24\r\n* url = https://daisolar-chat-relay.chiq.me/contacts/[digits]\r\n\r\n\r\nException\r\n-----------\r\n\r\nHTTPClientError: HTTP Client Error with status code: 502\r\n  ?, in SentryDefaultNetworkTracker.captureFailedRequest\r\n  ?, in SentryDefaultNetworkTracker.completeURLSessionTask\r\n...\r\n(17 additional frame(s) were not displayed)\r\n\r\n\r\nUnsubscribe:\r\n"
+}

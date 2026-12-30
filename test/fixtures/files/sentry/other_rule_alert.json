@@ -1,0 +1,9 @@
+{
+  "id": "msg-other-rule-alert-1",
+  "thread_id": "msg-other-rule-alert-1",
+  "date": "Wed, 30 Dec 2026 04:00:00 +0000 (UTC)",
+  "from": "Sentry <noreply@md.getsentry.com>",
+  "to": "owner@example.com",
+  "subject": "DAISOLAR-CHAT-5 - ExampleError: Different alert rule",
+  "body": "Details\r\n-------\r\n\r\nhttps://grillermocom.sentry.io/issues/7925099999/?referrer=alert_email&alert_type=email&alert_timestamp=1798603200000&alert_rule_id=5985548&notification_uuid=00000000-0000-4000-8000-000000000003&environment=production\r\n\r\n\r\n\r\nException\r\n-----------\r\n\r\nExampleError: Different alert rule\r\n\r\nUnsubscribe:\r\n"
+}
