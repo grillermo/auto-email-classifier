@@ -2,7 +2,7 @@
 <html>
   <head>
     <title inertia><%= content_for(:title) || "Email Classifier" %></title>
-    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="application-name" content="Email Classifier">
     <meta name="mobile-web-app-capable" content="yes">
@@ -77,7 +77,12 @@
         font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
         vertical-align: middle;
       }
-      body { font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif; }
+      body {
+        font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+        /* viewport-fit=cover draws under the notch in landscape; keep content clear of it. */
+        padding-left: env(safe-area-inset-left);
+        padding-right: env(safe-area-inset-right);
+      }
       h1, h2, h3 { font-family: 'Manrope', sans-serif; }
     </style>
 
@@ -90,7 +95,7 @@
   <body class="bg-surface text-on-surface min-h-screen flex flex-col">
     <% unless content_for?(:hide_app_header) %>
     <header class="bg-slate-50 sticky top-0 z-40 border-b border-surface-container">
-      <div class="flex items-center w-full px-6 py-3 max-w-7xl mx-auto">
+      <div class="flex items-center w-full px-4 py-2 md:px-6 md:py-3 max-w-7xl mx-auto">
         <a class="flex flex-row shrink-0 whitespace-nowrap" href="<%= root_path %>">
           <%= image_tag 'logo.svg', class: "h-8 w-auto mr-2", alt: "" %>
           <span class="text-xl max-[359px]:text-lg font-bold tracking-tight text-on-surface" style="font-family: Manrope, sans-serif;">Email Classifier</span>
@@ -152,9 +157,9 @@
     </header>
     <% end %>
 
-    <main class="<%= content_for?(:full_width) ? "flex-1 w-full" : "flex-1 max-w-7xl w-full mx-auto px-6 pt-8 pb-8" %>">
+    <main class="<%= content_for?(:full_width) ? "flex-1 w-full" : "flex-1 max-w-7xl w-full mx-auto px-4 pt-5 pb-8 md:px-6 md:pt-8" %>">
       <% if flash[:notice] %>
-        <div class="mb-6 bg-secondary-container text-on-secondary-container px-6 py-4 rounded-xl flex items-center justify-between shadow-sm border border-secondary/10">
+        <div class="mb-6 bg-secondary-container text-on-secondary-container px-4 py-3 md:px-6 md:py-4 rounded-xl flex items-center justify-between shadow-sm border border-secondary/10">
           <div class="flex items-center gap-3">
             <span class="material-symbols-outlined text-secondary">check_circle</span>
             <span class="font-medium text-sm"><%= flash[:notice] %></span>
@@ -163,7 +168,7 @@
       <% end %>
 
       <% if flash[:alert] %>
-        <div class="mb-6 bg-error-container text-on-surface px-6 py-4 rounded-xl flex items-center justify-between shadow-sm">
+        <div class="mb-6 bg-error-container text-on-surface px-4 py-3 md:px-6 md:py-4 rounded-xl flex items-center justify-between shadow-sm">
           <div class="flex items-center gap-3">
             <span class="material-symbols-outlined text-error">error</span>
             <span class="font-medium text-sm"><%= flash[:alert] %></span>

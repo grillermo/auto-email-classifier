@@ -24,6 +24,8 @@ class RulesEditTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_includes response.body, "&quot;component&quot;:&quot;Rules/Edit&quot;"
+    # The fixed action bar pads itself with env(safe-area-inset-*), which is 0 without this.
+    assert_select "meta[name=viewport][content*='viewport-fit=cover']"
   end
 
   test "edit includes executable action scripts in props" do
