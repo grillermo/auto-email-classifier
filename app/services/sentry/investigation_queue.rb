@@ -1,44 +1,49 @@
 # frozen_string_literal: true
 
 require "json"
+require "securerandom"
 require "time"
 require "uri"
 
 module Sentry
-  # Creates Claudio investigation tasks for Sentry alert emails (or manually via
-  # rake), mirroring AdSpend::IngestClient. Keeps at most one investigation open
-  # per app at a time; retryable failures raise RetryableError so the listener
-  # leaves the email in the inbox and tries again on the next cycle.
+  # Sends Sentry alerts to Claudio's "Sentry investigations" loop, one event per
+  # issue (from an alert email, or manually via rake). Claudio decides what to do
+  # with each: start it, let it wait its turn, or skip it. Any answer other than
+  # a well-formed 200 raises RetryableError, so the listener leaves the email in
+  # the inbox and sends the same event keys again on the next cycle.
   class InvestigationQueue
     class RetryableError < StandardError; end
 
     DEFAULT_URL = "http://192.168.1.3:4610"
-    DEFAULT_APP = "daisolar-chat"
+    DEFAULT_LOOP_SLUG = "sentry-investigations"
+    DEFAULT_SENTRY_PROJECT = "daisolar-chat"
     DEFAULT_ALERT_RULE_ID = "6569384"
-    OPEN_STATUSES = %w[ draft on_hold queued running completing ].freeze
-    STALE_AFTER = 24 * 60 * 60
-    ISSUE_MARKER_PATTERN = /^sentry-issue-id:\s*(\d+)\s*$/
+    EVENT_RESULTS = %w[ started waiting skipped duplicate ].freeze
     URL_PATTERN = %r{https?://[^\s<>")']+}
     ISSUE_PATH_PATTERN = %r{\A(?:/organizations/[^/]+)?/issues/(\d+)/?\z}
     DIGEST_PROJECT_PATTERN = /^Notifications for ([a-z0-9_-]+)\b/i
 
-    Outcome = Data.define(:issue_id, :action, :task_id)
+    # result is one of EVENT_RESULTS as a symbol; reason is set when it is :skipped
+    # ("paused" or "covered"); task_id is nil until the run has a task.
+    Outcome = Data.define(:issue_id, :result, :reason, :run_id, :task_id) do
+      def to_s
+        label = [ result, reason ].compact.join(" ")
+        "#{issue_id}:#{label} (#{task_id ? "task ##{task_id}" : "run ##{run_id}"})"
+      end
+    end
     Result = Data.define(:issues, :outcomes)
 
     def initialize(
       url: ENV.fetch("CLAUDIO_URL", DEFAULT_URL),
-      app: DEFAULT_APP,
+      loop_slug: DEFAULT_LOOP_SLUG,
       alert_rule_id: DEFAULT_ALERT_RULE_ID,
-      sentry_project: app,
-      http: HTTP,
-      clock: -> { Time.current }
+      sentry_project: DEFAULT_SENTRY_PROJECT,
+      http: HTTP
     )
-      @base_url = url.to_s.chomp("/")
-      @app = app.to_s
+      @events_url = "#{url.to_s.chomp("/")}/api/loops/#{loop_slug}/events"
       @alert_rule_id = alert_rule_id.to_s
       @sentry_project = sentry_project.to_s
       @http = http
-      @clock = clock
     end
 
     def extract_issue_ids(body)
@@ -51,68 +56,31 @@ module Sentry
       end.uniq
     end
 
+    # Stops at the first failure. The retry sends every issue again, and Claudio
+    # answers "duplicate" for the ones it already has.
     def process_email(message)
       msg = message.to_h.with_indifferent_access
       issue_ids = extract_issue_ids(msg[:body])
-      return Result.new(issues: [], outcomes: []) if issue_ids.empty?
-
       sent_at = parse_time(msg[:date])
-      message_id = msg[:id].to_s.strip
-      tasks = fetch_tasks
       outcomes = issue_ids.map do |issue_id|
-        enqueue_one(
-          issue_id: issue_id,
-          tasks: tasks,
-          sent_at: sent_at,
-          client_key: message_id.empty? ? nil : client_key_for(message_id, issue_id)
-        )
+        send_event(issue_id: issue_id, source: msg.fetch(:id), occurred_at: sent_at)
       end
 
       Result.new(issues: issue_ids, outcomes: outcomes)
     end
 
+    # A manual request is always a new event, so its key is unique. Without
+    # occurred_at Claudio uses its own clock, so an earlier run never covers it.
     def enqueue_issue(issue_id)
       normalized = issue_id.to_s.strip
       raise ArgumentError, "invalid Sentry issue id: #{issue_id.inspect}" unless normalized.match?(/\A\d+\z/)
 
-      tasks = fetch_tasks
-      enqueue_one(issue_id: normalized, tasks: tasks, sent_at: nil, client_key: nil)
-    end
-
-    def title_for(issue_id)
-      "Investigate Sentry issue #{issue_id}"
-    end
-
-    def prompt_for(issue_id)
-      <<~PROMPT
-        Investigate Sentry issue #{issue_id}.
-
-        Investigate only, one task, no deploy. Do not change app code; commit only the investigation document.
-        Follow `docs/sentry-triage.md`.
-
-        sentry-issue-id: #{issue_id}
-      PROMPT
-    end
-
-    def client_key_for(message_id, issue_id)
-      "sentry-investigation:#{message_id}:#{issue_id}"
+      send_event(issue_id: normalized, source: "manual-#{SecureRandom.uuid}", occurred_at: nil)
     end
 
     private
 
-    attr_reader :base_url, :app, :alert_rule_id, :sentry_project, :http, :clock
-
-    def enqueue_one(issue_id:, tasks:, sent_at:, client_key:)
-      if sent_at && covered_since?(tasks, issue_id, sent_at)
-        return Outcome.new(issue_id: issue_id, action: :already_covered, task_id: nil)
-      end
-
-      if (blocker = open_investigation(tasks))
-        raise RetryableError, "another investigation is open: task ##{blocker["id"]} (#{blocker["status"]})"
-      end
-
-      create_task(issue_id: issue_id, client_key: client_key, tasks: tasks)
-    end
+    attr_reader :events_url, :alert_rule_id, :sentry_project, :http
 
     def issue_id_from_url(raw_url, digest_allowed:)
       cleaned = raw_url.gsub("&amp;", "&").sub(/[.,;:]+\z/, "")
@@ -143,86 +111,35 @@ module Sentry
       params["alert_type"] == "email" && params["alert_rule_id"] == alert_rule_id
     end
 
-    def fetch_tasks
-      response = http.timeout(30).get("#{base_url}/api/tasks")
-      body = parse_json(response.body.to_s)
-      unless response.code == 200 && body.is_a?(Array)
-        raise RetryableError, "claudio GET /api/tasks answered #{response.code} #{truncate_body(body)}"
-      end
-
-      body
-    rescue HTTP::Error, SystemCallError, IOError => e
-      raise RetryableError, "claudio unreachable at #{base_url}: #{e.class} #{e.message}"
-    end
-
-    def create_task(issue_id:, client_key:, tasks:)
+    def send_event(issue_id:, source:, occurred_at:)
       payload = {
-        app: app,
-        title: title_for(issue_id),
-        prompt: prompt_for(issue_id)
+        key: "sentry-investigation:#{source}:#{issue_id}",
+        subject: issue_id,
+        vars: { issue_id: issue_id }
       }
-      payload[:client_key] = client_key if client_key
+      payload[:occurred_at] = occurred_at.iso8601 if occurred_at
 
-      response = http.timeout(30).post("#{base_url}/api/tasks", json: payload)
+      response = http.timeout(30).post(events_url, json: payload)
       body = parse_json(response.body.to_s)
-
-      if [ 200, 201 ].include?(response.code) && body.is_a?(Hash)
-        tasks << {
-          "id" => body["id"],
-          "app" => body["app"] || app,
-          "prompt" => body["prompt"] || payload[:prompt],
-          "status" => body["status"] || "on_hold",
-          "created_at" => body["created_at"] || clock.call.utc.iso8601
-        }
-        return Outcome.new(issue_id: issue_id, action: :created, task_id: body["id"])
+      unless response.code == 200 && body.is_a?(Hash) && EVENT_RESULTS.include?(body["result"])
+        raise RetryableError, "claudio POST #{events_url} answered #{response.code} #{body.to_s[0, 200]}"
       end
 
-      if response.code == 404 && client_key
-        return Outcome.new(issue_id: issue_id, action: :deleted, task_id: nil)
-      end
-
-      raise RetryableError, "claudio POST /api/tasks answered #{response.code} #{truncate_body(body)}"
+      Outcome.new(
+        issue_id: issue_id,
+        result: body["result"].to_sym,
+        reason: body["reason"],
+        run_id: body["run_id"],
+        task_id: body["task_id"]
+      )
     rescue HTTP::Error, SystemCallError, IOError => e
-      raise RetryableError, "claudio unreachable at #{base_url}: #{e.class} #{e.message}"
-    end
-
-    def investigation_tasks(tasks)
-      tasks.select do |task|
-        task.is_a?(Hash) && task["app"] == app && !task_issue_id(task).nil?
-      end
-    end
-
-    def task_issue_id(task)
-      task["prompt"].to_s[ISSUE_MARKER_PATTERN, 1]
-    end
-
-    def covered_since?(tasks, issue_id, sent_at)
-      investigation_tasks(tasks).any? do |task|
-        next false unless task_issue_id(task) == issue_id
-
-        created_at = parse_time(task["created_at"])
-        created_at && created_at >= sent_at
-      end
-    end
-
-    def open_investigation(tasks)
-      now = clock.call.utc
-      investigation_tasks(tasks).find do |task|
-        next false unless OPEN_STATUSES.include?(task["status"])
-
-        created_at = parse_time(task["created_at"])
-        created_at.nil? || (now - created_at) < STALE_AFTER
-      end
+      raise RetryableError, "claudio unreachable at #{events_url}: #{e.class} #{e.message}"
     end
 
     def parse_json(body)
       JSON.parse(body)
     rescue JSON::ParserError
       body
-    end
-
-    def truncate_body(body)
-      body.to_s[0, 200]
     end
 
     def parse_time(value)

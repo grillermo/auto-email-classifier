@@ -46,12 +46,15 @@ class Sentry::CreateSentryInvestigationScriptTest < ActiveSupport::TestCase
     )
   end
 
-  test "logs created outcome and lets subsequent rule actions label, mark read, and archive the email" do
+  test "logs each event outcome and lets subsequent rule actions label, mark read, and archive the email" do
     fake_queue = Object.new
     fake_queue.define_singleton_method(:process_email) do |_msg|
       Sentry::InvestigationQueue::Result.new(
-        issues: [ "7925087483" ],
-        outcomes: [ Sentry::InvestigationQueue::Outcome.new(issue_id: "7925087483", action: :created, task_id: 42) ]
+        issues: [ "7925087483", "7922990008" ],
+        outcomes: [
+          Sentry::InvestigationQueue::Outcome.new(issue_id: "7925087483", result: :started, reason: nil, run_id: 14, task_id: 42),
+          Sentry::InvestigationQueue::Outcome.new(issue_id: "7922990008", result: :waiting, reason: nil, run_id: 15, task_id: nil)
+        ]
       )
     end
 
@@ -67,7 +70,7 @@ class Sentry::CreateSentryInvestigationScriptTest < ActiveSupport::TestCase
       end.first
     end
 
-    assert_includes output, "[create_sentry_investigation] message=msg-single-alert-1 7925087483:created(#42)"
+    assert_includes output, "[create_sentry_investigation] message=msg-single-alert-1 7925087483:started (task #42), 7922990008:waiting (run #15)"
     assert_equal [ "msg-single-alert-1" ], gmail.mark_read_ids
     assert_equal [ "label-Sentry" ], gmail.modifications.first[:add]
     assert_equal [ "label-INBOX" ], gmail.modifications.last[:remove]
@@ -100,7 +103,7 @@ class Sentry::CreateSentryInvestigationScriptTest < ActiveSupport::TestCase
   test "re-raises RetryableError before labeling, marking read, or removing from inbox" do
     fake_queue = Object.new
     fake_queue.define_singleton_method(:process_email) do |_msg|
-      raise Sentry::InvestigationQueue::RetryableError, "another investigation is open: task #12 (running)"
+      raise Sentry::InvestigationQueue::RetryableError, "claudio POST /events answered 404"
     end
 
     gmail = FakeGmailClient.new
