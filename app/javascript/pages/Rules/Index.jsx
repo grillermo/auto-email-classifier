@@ -1,11 +1,18 @@
 import { Head, router } from "@inertiajs/react";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+
+const CARD_ACTION_CLASS =
+  "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl hover:bg-surface-container transition-colors disabled:opacity-30 disabled:cursor-not-allowed";
 
 function withPriorities(rules) {
   return rules.map((rule, index) => ({ ...rule, priority: index + 1 }));
 }
 
-function DeleteRuleButton({ deleteUrl, ruleName }) {
+function DeleteRuleButton({
+  deleteUrl,
+  ruleName,
+  className = "inline-flex p-2 hover:bg-error-container rounded-lg text-on-surface-variant hover:text-error transition-all",
+}) {
   const handleClick = () => {
     if (!confirm(`Delete "${ruleName}"? This cannot be undone.`)) return;
 
@@ -17,10 +24,77 @@ function DeleteRuleButton({ deleteUrl, ruleName }) {
       type="button"
       onClick={handleClick}
       aria-label={`Delete ${ruleName}`}
-      className="inline-flex p-2 hover:bg-error-container rounded-lg text-on-surface-variant hover:text-error transition-all"
+      className={className}
     >
       <span className="material-symbols-outlined text-xl">delete</span>
     </button>
+  );
+}
+
+function ActiveRuleCard({ rule, isFirst, isLast, onMove }) {
+  return (
+    <li className="bg-surface-container-lowest rounded-2xl shadow-sm pl-4 pr-2 pt-4 pb-2">
+      <div className="flex items-start gap-3 pr-2">
+        <span
+          aria-label={`Priority ${rule.priority}`}
+          role="img"
+          className="inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-surface-container px-1.5 text-xs font-bold tabular-nums text-on-surface-variant"
+        >
+          {rule.priority}
+        </span>
+        <h3 className="min-w-0 flex-1 font-bold text-on-surface text-base leading-6 [overflow-wrap:anywhere]">
+          {rule.name}
+        </h3>
+      </div>
+      <div className="mt-1 flex items-center justify-between gap-2">
+        <span className="text-sm text-on-surface-variant">
+          Times applied: <span className="font-bold tabular-nums">{rule.applicationsCount}</span>
+        </span>
+        <div className="flex shrink-0">
+          <button
+            type="button"
+            disabled={isFirst}
+            onClick={(event) => onMove(rule.id, -1, event.currentTarget)}
+            aria-label={`Move ${rule.name} up`}
+            className={`${CARD_ACTION_CLASS} text-on-surface-variant`}
+          >
+            <span className="material-symbols-outlined text-xl">keyboard_arrow_up</span>
+          </button>
+          <button
+            type="button"
+            disabled={isLast}
+            onClick={(event) => onMove(rule.id, 1, event.currentTarget)}
+            aria-label={`Move ${rule.name} down`}
+            className={`${CARD_ACTION_CLASS} text-on-surface-variant`}
+          >
+            <span className="material-symbols-outlined text-xl">keyboard_arrow_down</span>
+          </button>
+          <a href={rule.editUrl} aria-label={`Edit ${rule.name}`} className={`${CARD_ACTION_CLASS} text-on-surface-variant`}>
+            <span className="material-symbols-outlined text-xl">edit</span>
+          </a>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function InactiveRuleCard({ rule }) {
+  return (
+    <li className="bg-surface-container-low rounded-2xl border border-outline-variant/50 border-dashed pl-4 pr-2 py-2 flex items-start gap-2">
+      <h3 className="min-w-0 flex-1 py-2.5 font-bold text-on-surface-variant text-base leading-6 italic [overflow-wrap:anywhere]">
+        {rule.name}
+      </h3>
+      <div className="flex shrink-0">
+        <a href={rule.editUrl} aria-label={`Edit ${rule.name}`} className={`${CARD_ACTION_CLASS} text-on-surface-variant`}>
+          <span className="material-symbols-outlined text-xl">edit</span>
+        </a>
+        <DeleteRuleButton
+          deleteUrl={rule.deleteUrl}
+          ruleName={rule.name}
+          className={`${CARD_ACTION_CLASS} text-error`}
+        />
+      </div>
+    </li>
   );
 }
 
@@ -29,11 +103,28 @@ export default function RulesIndex({ activeRules, inactiveRules, newRuleUrl, reo
   const [draggingRuleId, setDraggingRuleId] = useState(null);
   const [status, setStatus] = useState(null);
   const draggedRuleIdRef = useRef(null);
+  const pendingSaveRef = useRef(Promise.resolve());
+  const movedButtonRef = useRef(null);
   const csrfToken =
     document.querySelector("meta[name='csrf-token']")?.getAttribute("content") || "";
 
-  const persistOrder = async () => {
-    const orderedIds = activeRulesState.map((rule) => rule.id);
+  // Keep the tapped button under the finger, so tapping again moves the same rule
+  // instead of the neighbour that took its place.
+  useLayoutEffect(() => {
+    if (!movedButtonRef.current) return;
+    const { element, top } = movedButtonRef.current;
+    movedButtonRef.current = null;
+    window.scrollBy({ top: element.getBoundingClientRect().top - top, behavior: "instant" });
+  }, [activeRulesState]);
+
+  // One request at a time, so quick moves cannot be saved out of order.
+  const persistOrder = (rules) => {
+    pendingSaveRef.current = pendingSaveRef.current.then(() => saveOrder(rules));
+    return pendingSaveRef.current;
+  };
+
+  const saveOrder = async (rules) => {
+    const orderedIds = rules.map((rule) => rule.id);
 
     try {
       const response = await fetch(reorderUrl, {
@@ -58,6 +149,21 @@ export default function RulesIndex({ activeRules, inactiveRules, newRuleUrl, reo
         type: "error",
       });
     }
+  };
+
+  const moveRule = (ruleId, offset, button) => {
+    const sourceIndex = activeRulesState.findIndex((rule) => rule.id === ruleId);
+    const targetIndex = sourceIndex + offset;
+    if (sourceIndex === -1 || targetIndex < 0 || targetIndex >= activeRulesState.length) return;
+
+    const reordered = [...activeRulesState];
+    const [moved] = reordered.splice(sourceIndex, 1);
+    reordered.splice(targetIndex, 0, moved);
+    const nextRules = withPriorities(reordered);
+
+    movedButtonRef.current = { element: button, top: button.getBoundingClientRect().top };
+    setActiveRulesState(nextRules);
+    persistOrder(nextRules);
   };
 
   const handleDragStart = (event, ruleId) => {
@@ -99,7 +205,7 @@ export default function RulesIndex({ activeRules, inactiveRules, newRuleUrl, reo
     if (!draggedRuleIdRef.current) return;
     draggedRuleIdRef.current = null;
     setDraggingRuleId(null);
-    await persistOrder();
+    await persistOrder(activeRulesState);
   };
 
   const handleDragEnd = () => {
@@ -113,13 +219,14 @@ export default function RulesIndex({ activeRules, inactiveRules, newRuleUrl, reo
 
       {status ? (
         <div
-          className={`mb-6 px-6 py-4 rounded-xl flex items-center justify-between shadow-sm ${
+          role="status"
+          className={`fixed inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-50 pl-4 pr-1 py-1 shadow-lg md:static md:mb-6 md:px-6 md:py-4 rounded-xl flex items-center justify-between md:shadow-sm ${
             status.type === "success"
               ? "bg-secondary-container text-on-secondary-container border border-secondary/10"
               : "bg-error-container text-on-surface"
           }`}
         >
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             <span
               className={`material-symbols-outlined ${
                 status.type === "success" ? "text-secondary" : "text-error"
@@ -127,29 +234,33 @@ export default function RulesIndex({ activeRules, inactiveRules, newRuleUrl, reo
             >
               {status.type === "success" ? "check_circle" : "error"}
             </span>
-            <span className="font-medium text-sm">{status.message}</span>
+            <span className="min-w-0 font-medium text-sm [overflow-wrap:anywhere]">{status.message}</span>
           </div>
           <button
+            type="button"
             onClick={() => setStatus(null)}
-            className="text-on-surface/40 hover:text-on-surface transition-colors"
+            aria-label="Dismiss"
+            className="flex h-11 w-11 shrink-0 items-center justify-center md:block md:h-auto md:w-auto text-on-surface/40 hover:text-on-surface transition-colors"
           >
             <span className="material-symbols-outlined text-lg">close</span>
           </button>
         </div>
       ) : null}
 
-      <div className="flex items-end justify-between mb-8">
+      <div className="flex flex-col gap-4 md:flex-row md:items-end md:gap-0 justify-between mb-6 md:mb-8">
         <div>
-          <h1 className="text-4xl font-extrabold tracking-tight text-on-surface mb-2">
+          <h1 className="text-2xl md:text-4xl font-extrabold tracking-tight text-on-surface mb-1 md:mb-2">
             Automation Rules
           </h1>
-          <p className="text-on-surface-variant max-w-2xl">
-            Rules are processed in the order displayed below. Drag to reprioritize.
+          <p className="text-sm md:text-base text-on-surface-variant max-w-2xl">
+            Rules are processed in the order displayed below.{" "}
+            <span className="md:hidden">Use the arrows to reprioritize.</span>
+            <span className="hidden md:inline">Drag to reprioritize.</span>
           </p>
         </div>
         <a
           href={newRuleUrl}
-          className="inline-flex items-center gap-2 bg-primary text-on-primary font-bold px-5 py-3 rounded-xl shadow-sm hover:opacity-90 active:scale-95 transition-all"
+          className="inline-flex min-h-11 items-center justify-center gap-2 bg-primary text-on-primary font-bold px-5 py-3 rounded-xl shadow-sm hover:opacity-90 active:scale-95 transition-all"
         >
           <span className="material-symbols-outlined text-xl">add</span>
           New Rule
@@ -157,15 +268,27 @@ export default function RulesIndex({ activeRules, inactiveRules, newRuleUrl, reo
       </div>
 
       {/* Active Rules */}
-      <section className="mb-16">
-        <div className="flex items-center gap-3 mb-6">
+      <section className="mb-8 md:mb-16">
+        <div className="flex items-center gap-3 mb-3 md:mb-6">
           <h2 className="text-lg font-bold text-on-surface">Active Rules</h2>
           <span className="bg-secondary-fixed text-on-secondary-fixed px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider">
             {activeRulesState.length} Total
           </span>
         </div>
 
-        <div className="bg-surface-container-lowest rounded-2xl overflow-hidden shadow-sm">
+        <ul className="space-y-3 md:hidden">
+          {activeRulesState.map((rule, index) => (
+            <ActiveRuleCard
+              key={rule.id}
+              rule={{ ...rule, priority: index + 1 }}
+              isFirst={index === 0}
+              isLast={index === activeRulesState.length - 1}
+              onMove={moveRule}
+            />
+          ))}
+        </ul>
+
+        <div className="hidden md:block bg-surface-container-lowest rounded-2xl overflow-hidden shadow-sm">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-surface-container-low text-on-surface-variant text-[11px] font-bold uppercase tracking-widest">
@@ -220,15 +343,21 @@ export default function RulesIndex({ activeRules, inactiveRules, newRuleUrl, reo
 
       {/* Inactive Rules */}
       {inactiveRules.length > 0 ? (
-        <section className="opacity-60 transition-opacity hover:opacity-100">
-          <div className="flex items-center gap-3 mb-6">
+        <section className="md:opacity-60 transition-opacity md:hover:opacity-100">
+          <div className="flex items-center gap-3 mb-3 md:mb-6">
             <h2 className="text-lg font-bold text-on-surface-variant">Inactive Rules</h2>
             <span className="bg-surface-container-high text-on-surface-variant px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider">
               {inactiveRules.length} Total
             </span>
           </div>
 
-          <div className="bg-surface-container-low rounded-2xl overflow-hidden border border-surface-container border-dashed">
+          <ul className="space-y-3 md:hidden">
+            {inactiveRules.map((rule) => (
+              <InactiveRuleCard key={rule.id} rule={rule} />
+            ))}
+          </ul>
+
+          <div className="hidden md:block bg-surface-container-low rounded-2xl overflow-hidden border border-surface-container border-dashed">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="text-on-surface-variant text-[11px] font-bold uppercase tracking-widest">
@@ -268,6 +397,9 @@ export default function RulesIndex({ activeRules, inactiveRules, newRuleUrl, reo
           </div>
         </section>
       ) : null}
+
+      {/* Room to scroll the last card clear of the fixed status banner */}
+      {status ? <div aria-hidden="true" className="h-16 md:hidden" /> : null}
     </>
   );
 }
