@@ -25,6 +25,7 @@ class GmailAuthenticationsTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_select "a[href=?]", new_gmail_authentication_path, text: "Add Gmail Auth"
+    assert_select "header details summary[aria-label=?]", "Menu"
   end
 
   test "callback creates a new gmail authentication" do

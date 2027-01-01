@@ -91,24 +91,62 @@
     <% unless content_for?(:hide_app_header) %>
     <header class="bg-slate-50 sticky top-0 z-40 border-b border-surface-container">
       <div class="flex items-center w-full px-6 py-3 max-w-7xl mx-auto">
-        <a class="flex flex-row" href="<%= root_path %>">
+        <a class="flex flex-row shrink-0 whitespace-nowrap" href="<%= root_path %>">
           <%= image_tag 'logo.svg', class: "h-8 w-auto mr-2", alt: "" %>
-          <span class="text-xl font-bold tracking-tight text-on-surface" style="font-family: Manrope, sans-serif;">Email Classifier</span>
+          <span class="text-xl max-[359px]:text-lg font-bold tracking-tight text-on-surface" style="font-family: Manrope, sans-serif;">Email Classifier</span>
         </a>
         <% if user_signed_in? %>
-          <nav class="ml-8 flex items-center gap-6">
+          <nav class="ml-8 hidden md:flex items-center gap-6">
             <a href="<%= rules_path %>" class="text-on-surface font-semibold border-b-2 border-on-surface pb-1 text-sm">Rules</a>
             <a href="<%= new_gmail_authentication_path %>" class="text-on-surface-variant hover:text-on-surface font-semibold text-sm transition-colors duration-200">Add Gmail Auth</a>
           </nav>
           <%= button_to destroy_user_session_path,
             method: :delete,
             class: "ml-auto inline-flex items-center gap-2 text-on-surface-variant hover:text-on-surface font-bold px-4 py-2 rounded-xl hover:bg-surface-container transition-colors text-sm",
-            form: { class: "ml-auto" } do %>
+            form: { class: "ml-auto hidden md:block" } do %>
             <span class="material-symbols-outlined text-xl">logout</span>
             Log Out
           <% end %>
+
+          <details id="mobile-menu" class="group relative ml-auto md:hidden">
+            <summary aria-label="Menu" class="flex h-11 w-11 -mr-2 cursor-pointer list-none items-center justify-center rounded-xl text-on-surface hover:bg-surface-container transition-colors [&::-webkit-details-marker]:hidden">
+              <svg aria-hidden="true" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <path class="group-open:hidden" d="M4 6h16M4 12h16M4 18h16"/>
+                <path class="hidden group-open:block" d="M6 6l12 12M18 6L6 18"/>
+              </svg>
+            </summary>
+            <nav aria-label="Mobile" class="absolute right-0 top-full mt-2 w-56 rounded-xl border border-surface-container bg-white p-2 shadow-lg">
+              <a href="<%= rules_path %>" class="block rounded-xl px-4 py-3 text-sm font-semibold text-on-surface hover:bg-surface-container">Rules</a>
+              <a href="<%= new_gmail_authentication_path %>" class="block rounded-xl px-4 py-3 text-sm font-semibold text-on-surface hover:bg-surface-container">Add Gmail Auth</a>
+              <%= button_to destroy_user_session_path,
+                method: :delete,
+                class: "flex w-full items-center gap-2 rounded-xl px-4 py-3 text-left text-sm font-semibold text-on-surface hover:bg-surface-container",
+                form: { class: "mt-2 border-t border-surface-container pt-2" } do %>
+                <span class="material-symbols-outlined text-xl" aria-hidden="true">logout</span>
+                Log Out
+              <% end %>
+            </nav>
+          </details>
+          <script>
+            (() => {
+              const menu = document.getElementById("mobile-menu");
+              const close = () => { menu.open = false; };
+
+              document.addEventListener("click", (event) => {
+                if (!menu.contains(event.target)) close();
+              });
+              document.addEventListener("keydown", (event) => {
+                if (event.key !== "Escape" || !menu.open) return;
+                close();
+                menu.querySelector("summary").focus();
+              });
+              // The header outlives Inertia visits, and the back/forward cache restores it as it was left.
+              document.addEventListener("inertia:navigate", close);
+              window.addEventListener("pagehide", close);
+            })();
+          </script>
         <% elsif request.path == new_user_session_path %>
-          <a href="<%= privacy_path %>" class="ml-auto text-on-surface-variant hover:text-on-surface font-semibold text-sm transition-colors duration-200">Privacy Policy</a>
+          <a href="<%= privacy_path %>" class="ml-auto pl-2 whitespace-nowrap text-on-surface-variant hover:text-on-surface font-semibold text-sm transition-colors duration-200">Privacy Policy</a>
         <% end %>
       </div>
     </header>

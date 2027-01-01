@@ -22,6 +22,15 @@ class PagesHomeTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_select "a[href=?]", new_gmail_authentication_path, text: "Add Gmail Auth"
+    assert_select "header details summary[aria-label=?]", "Menu"
+    assert_select "header details" do
+      assert_select "a[href=?]", rules_path, text: "Rules"
+      assert_select "a[href=?]", new_gmail_authentication_path, text: "Add Gmail Auth"
+      assert_select "form[action=?]", destroy_user_session_path do
+        assert_select "input[name=_method][value=delete]"
+        assert_select "button", text: /Log Out/
+      end
+    end
     assert_includes response.body, "Open rules"
   end
 
@@ -31,5 +40,6 @@ class PagesHomeTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_select "header a[href=?]", privacy_path, text: "Privacy Policy"
     assert_select "header a[href=?]", terms_of_service_path, count: 0
+    assert_select "header details", count: 0
   end
 end
