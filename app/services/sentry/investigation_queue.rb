@@ -62,8 +62,13 @@ module Sentry
       msg = message.to_h.with_indifferent_access
       issue_ids = extract_issue_ids(msg[:body])
       sent_at = parse_time(msg[:date])
+      message_id = msg[:id].to_s.strip
+      # Without an id every such alert would share one key, and Claudio would
+      # answer "duplicate" to all but the first.
+      raise RetryableError, "email with Sentry alerts has no message id" if message_id.empty? && issue_ids.any?
+
       outcomes = issue_ids.map do |issue_id|
-        send_event(issue_id: issue_id, source: msg.fetch(:id), occurred_at: sent_at)
+        send_event(issue_id: issue_id, source: message_id, occurred_at: sent_at)
       end
 
       Result.new(issues: issue_ids, outcomes: outcomes)

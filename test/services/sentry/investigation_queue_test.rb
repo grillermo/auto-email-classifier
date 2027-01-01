@@ -112,6 +112,24 @@ class Sentry::InvestigationQueueTest < ActiveSupport::TestCase
     end
   end
 
+  test "a blank message id is retryable, so alerts never share one key" do
+    alert = load_fixture("single_alert")
+    [ alert.merge("id" => nil), alert.merge("id" => ""), alert.merge("id" => "  "), alert.except("id") ].each do |message|
+      http = FakeHttp.new
+
+      assert_raises(RetryableError, "expected #{message["id"].inspect} to be retryable") do
+        build_queue(http).process_email(message)
+      end
+      assert_empty http.posts
+    end
+  end
+
+  test "a blank message id does not matter when there is no alert link" do
+    message = load_fixture("resolved_activity").merge("id" => nil)
+
+    assert_empty build_queue.process_email(message).outcomes
+  end
+
   # --- What Claudio answers ---
 
   test "skipped and duplicate events are handled, so the email can leave the inbox" do
