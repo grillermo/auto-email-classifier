@@ -6,7 +6,7 @@ gem "rails", "~> 8.1.2"
 gem "propshaft"
 # Use postgresql as the database for Active Record
 gem "pg", "~> 1.1"
-gem "devise", "~> 4.9"
+gem "devise", "5.0.4"
 gem "omniauth-google-oauth2", "~> 1.1"
 gem "omniauth-rails_csrf_protection", "~> 1.0"
 # Use the Puma web server [https://github.com/puma/puma]
@@ -55,7 +55,7 @@ group :development, :test do
   gem "rubocop-rails-omakase", require: false
 
   # Code coverage analysis
-  gem "simplecov", require: false
+  gem "simplecov", "1.3.3", require: false
 end
 
 group :development do

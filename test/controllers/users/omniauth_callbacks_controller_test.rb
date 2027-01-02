@@ -88,4 +88,27 @@ class Users::OmniauthCallbacksControllerTest < ActionDispatch::IntegrationTest
     assert_equal "google_oauth2", legacy.provider
     assert_equal "brand-new-uid", legacy.uid
   end
+
+  test "signs in, tracks the sign-in, reaches a protected page and signs out" do
+    set_google_auth(email: "new-user@gmail.com", uid: "g-uid-new")
+
+    get rules_path
+    assert_redirected_to new_user_session_path
+    follow_redirect!
+    assert_response :success
+
+    stub_method(GmailAuthentication, :fetch_and_store_labels, nil) do
+      get "/users/auth/google_oauth2/callback"
+    end
+    assert_equal 1, User.find_by!(email: "new-user@gmail.com").sign_in_count
+
+    get rules_path
+    assert_response :success
+
+    delete destroy_user_session_path
+    assert_response :redirect
+
+    get rules_path
+    assert_redirected_to new_user_session_path
+  end
 end
